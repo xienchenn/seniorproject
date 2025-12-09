@@ -15,7 +15,7 @@
 """Control panel for the viewer"""
 
 from collections import defaultdict
-from typing import Callable, DefaultDict, List, Tuple, get_args
+from typing import Callable, DefaultDict, Dict, List, Tuple, get_args
 
 import numpy as np
 import torch
@@ -25,7 +25,7 @@ from viser import ViserServer
 
 from nerfstudio.data.scene_box import OrientedBox
 from nerfstudio.utils.colormaps import ColormapOptions, Colormaps
-from nerfstudio.viewer.viewer_elements import (  # ViewerButtonGroup,
+from nerfstudio.viewer.viewer_elements import (
     ViewerButtonGroup,
     ViewerCheckbox,
     ViewerDropdown,
@@ -33,6 +33,7 @@ from nerfstudio.viewer.viewer_elements import (  # ViewerButtonGroup,
     ViewerNumber,
     ViewerRGB,
     ViewerSlider,
+    ViewerText,
     ViewerVec3,
 )
 
@@ -86,6 +87,33 @@ class ControlPanel:
         )
         self._min = ViewerNumber("Min", 0.0, cb_hook=lambda _: rerender_cb(), hint="Min value of the colormap")
         self._max = ViewerNumber("Max", 1.0, cb_hook=lambda _: rerender_cb(), hint="Max value of the colormap")
+        self._selected_style: str = "off"
+        self._style_update_lock = False
+        self._style_checkboxes: Dict[str, ViewerCheckbox] = {}
+        self._style_definitions: List[Tuple[str, str, str]] = [
+            ("off", "Original", "Displays the unmodified NeRF render (baseline)."),
+            ("toon_2d", "Toon Shading (2D)", "Posterized anime look similar to Ni no Kuni cutscenes."),
+            ("toon_3d", "Toon Shading (3D)", "Genshin Impact style cel lighting guided by depth and normals."),
+            ("posterization", "Posterization", "Okami-inspired bold flats with limited colors."),
+            ("noise_dots", "Noise Dots", "Watercolor wash with Valkyria Chronicles style ink speckles."),
+            ("pixel_art", "Pixel Style", "Stardew Valley style coarse pixels and palettes."),
+            ("american_cartoon", "American Cartoon", "Batman: The Animated Series thick black outlines."),
+            ("ink_outline_3d", "Ink Outline (3D)", "Borderlands comic ink using geometric edges."),
+            ("anime_bloom_3d", "Anime Bloom (3D)", "Tales of Arise bloom/rim highlights on geometry."),
+        ]
+        self._style_rerender_cb = rerender_cb
+
+        with self.server.gui.add_folder("Style Panel"):
+            for style_id, label, desc in self._style_definitions:
+                checkbox = ViewerCheckbox(
+                    label,
+                    style_id == self._selected_style,
+                    cb_hook=lambda element, sid=style_id: self._style_checkbox_cb(sid, element),
+                    hint=desc,
+                )
+                self._style_checkboxes[style_id] = checkbox
+                self.add_element(checkbox)
+                self.add_element(ViewerText("", f"    ↳ {desc}", disabled=True, hint=desc))
 
         self._split = ViewerCheckbox(
             "Enable",
@@ -402,6 +430,41 @@ class ControlPanel:
     @property
     def layer_depth(self):
         return self._layer_depth.value
+
+    @property
+    def toon_shading(self) -> bool:
+        """Returns whether toon shading is enabled"""
+        return self._selected_style in ("toon_2d", "posterization", "noise_dots", "pixel_art", "american_cartoon")
+
+    @property
+    def toon_shading_3d(self) -> bool:
+        """Returns whether 3D toon shading is enabled"""
+        return self._selected_style in ("toon_3d", "ink_outline_3d", "anime_bloom_3d")
+
+    @property
+    def stylization_mode(self) -> str:
+        """Returns the selected stylization option"""
+        return self._selected_style
+
+    def _style_checkbox_cb(self, style_id: str, checkbox: ViewerCheckbox):
+        """Ensures only one style checkbox can be active at a time."""
+        if self._style_update_lock:
+            return
+        self._style_update_lock = True
+        try:
+            if not checkbox.value:
+                # keep at least one style active
+                if style_id == self._selected_style:
+                    checkbox.value = True
+                return
+            # select this style and clear others
+            self._selected_style = style_id
+            for other_id, element in self._style_checkboxes.items():
+                if other_id != style_id and element.value:
+                    element.value = False
+        finally:
+            self._style_update_lock = False
+        self._style_rerender_cb()
 
 
 def _get_colormap_options(dimensions: int, dtype: type) -> List[Colormaps]:

@@ -30,6 +30,7 @@
 <!-- <p align="center">
     <img alt="nerfstudio" src="https://docs.nerf.studio/_images/logo.png" width="400">
 </p> -->
+<p align="center"> This is a modified version of NeRF for 3D stylization rendering, which is my senior project. The copyrights for this codebase belongs to Nerfstudio's original author. </p>
 
 <p align="center"> A collaboration friendly studio for NeRFs </p>
 
